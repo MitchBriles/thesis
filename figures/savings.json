@@ -1,0 +1,29 @@
+{
+  "isas": [
+    "x86-64-v3",
+    "AArch64",
+    "RISC-V (no Zknh)"
+  ],
+  "rows": [
+    {
+      "name": "MT19937 tempering",
+      "program": "gapbs",
+      "share": [0.203, 0.119, 0.161]
+    },
+    {
+      "name": "ZigZag decode",
+      "program": "flac -d",
+      "share": [0.028, 0.011, 0.027]
+    },
+    {
+      "name": "ZigZag encode",
+      "program": "ALAC encoder",
+      "share": [0.0084, 0.0089, 0.0086]
+    },
+    {
+      "name": "SHA-256 $Sigma_0$, $Sigma_1$, $sigma_0$, $sigma_1$",
+      "program": "coreutils sha256sum",
+      "share": [0.319, 0.234, 0.373]
+    }
+  ]
+}
