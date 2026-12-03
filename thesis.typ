@@ -501,18 +501,24 @@ times it executed. The script groups entries by algebra, input widths, matrix, a
 mask. Two regions are regarded as the same candidate if they compute exactly the same
 function. For each candidate it counts the number of static occurances and
 the number of distinct projects in which it appears. It then estimates the operation's
-cost (simply number of instructions, for our purposes) on #box("x86-64"), AArch64 and #box("RISC-V"). The
-_saving_ of a fixed instruction is the cost minus one.
+cost (simply number of instructions, for our purposes) on #box("x86-64"), AArch64 and #box("RISC-V").
 
 When run on a large corpus, the script makes two passes. The first writes a list
 of every candidate that saves at least one instruction somewhere and occurs in at
 least two projects. Each region in the list is then compiled with `llc` for the three targets.
-The second pass reads these results and prints ranked tables: the most widespread
-operations that save at least two instructions on every ISA, then on each ISA
-separately, and, for profiled programs, the hottest operations by the share of
-the program's executed instructions they would save. Every row lists source
-locations so the original code can be inspected, and the full ranking is also
-written as JSON for later analysis.
+The second pass ranks the candidates using these criteria, in order of importance:
+
++ *Static saving.* A candidate is ranked highly only if it saves at least two instructions on
+  every ISA. We also relaxed this condition so that we could see operations that
+  saved on _at least one_ ISA.
++ *Ubiquity.* Candidates are ordered by the number of distinct projects
+  they appear in.
++ *Dynamic savings.* For profiled programs, a separate table orders candidates by the
+  number of programs in which they would save at least 0.1% of executed
+  instructions.
++ *Best known case.* Ties are then broken by the largest percentage of executed instructions saved in any
+  single program.
+With the ranking system down, we just need a large amount of programs to process.
 
 A good collection of optimized LLVM IR is in the `llvm-opt-benchmark` repository.
 The tool was given all 240 programs composed of nearly 3.5 million functions for a total of
@@ -527,8 +533,7 @@ to just a few hours.
 
 = Results
 
-Recall that what we hope to see
-are operations that occur frequently (preferably on hot paths) and that are
+Recall that we hope to see operations that occur frequently (preferably on hot paths) and that are
 implemented by a significant number of machine instructions. It is also preferred
 if the operation is found to be frequent in at least two codebases.
 
@@ -646,7 +651,10 @@ corner of the matrix.
 the program that would benefit most from having the operation(s) as a single instruction,
 then determine what percentage fewer instructions would be executed at run time.
 As noted in the figure, the numbers for the SHA-256 functions are especially large
-because we can include 
+because we combine the results for the whole group of instrucitons. It's also
+notable that the ZigZag encode and decode functions don't typically apear
+together. @tab:summary also lists occurances and the number of instructions in
+the minimal implementation per target.
 
 #figure(
   savings-chart(json("figures/savings.json"), max: 40, step: 10),
@@ -708,15 +716,14 @@ because we can include
 The results did not meet expectations. Almost all candidates either already
 exist in one or more ISAs, are already implemented by very few instructions,
 or have almost no benefit in real programs at run time. That being said, on top
-of the actually good candidates, there are some honorable mentions.
+of the actually good candidates, there are some honorable mentions. These are still potentially viable for some ISAs.
 
 == Honorable Mentions
 
 These are candidate instructions that pass all but one of our criteria. For example,
 an instruction may be very common across domains and run on hot paths, but might
 already have a one or two instruction implementation in both RISC-V and ARM.
-Our favorite honorable mentions are shown in @fig:honorable. @tab:honorable
-
+Our favorite honorable mentions are shown in @fig:honorable. @tab:honorable shows why these are rediscoveries.
 
 #let hm = json("figures/honorable.json")
 #let mention(m, label, body, first: false) = stack(
@@ -778,6 +785,20 @@ Our favorite honorable mentions are shown in @fig:honorable. @tab:honorable
   caption: [The fewest instructions known for each honorable mention on each
     ISA. The "Instructions" column lists the implementation when there are 3 or fewer.],
 ) <tab:honorable>
+
+== Algebras Seen in Practice
+
+@sec:abm defines five variations of `ABM`. We expected to see operations that
+couldn't be expressed using `ABM.xor.xor` or `.or.xor`. In practice, the extra
+algebras didn't add much value. All of our main
+candidates use `ABM.xor.xor`. Of the honorable mentions, only `orc.b` needs OR, and it appears in just one project.
+
+The AND variations came close. There were 70 operations that can only be 
+expressed with AND (for example `(x & m) == m`), save at least two instructions, and appear in at least five projects, but none of them
+were hot in any profiled program.
+
+So for finding fixed matrices, `ABM.xor.xor` is all we need. This also happens
+to be the variation `GF2P8AFFINEQB` implements.
 
 #set par(justify: false, first-line-indent: 0pt, leading: single-space, spacing: double-space)
 #bibliography("refs.bib", title: [References], style: "association-for-computing-machinery")
