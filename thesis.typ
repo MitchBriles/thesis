@@ -242,13 +242,12 @@
 Specialized hardware for AI, cryptography, and other computation requires
 instruction sets specialized for the specific use case. Chip designers have the
 task of providing an instruction set architecture (ISA) that is manageable and
-meets performance needs. A new instruction should meet two criteria: (1) it
+meets performance needs. A new instruction should meet three criteria: (1) it
 should fill a gap in the existing ISA, (2) it should be sufficiently common
 to warrant reservation in encoding space, and (3) the size and complexity of the
-circuit and thus die area should be be justified by the gains. This paper applies a couple of
-novel methods for synthesizing a class of bit manipulation instructions that can
-be expressed as operations in certain bit-matrix algebras. We try
-superoptimization, among other methods, to automatically express sequences of
+circuit and thus die area should be justified by the gains. This paper uses
+superoptimization to discover a class of bit manipulation instructions that can
+be expressed as operations in certain bit-matrix algebras. We automatically express sequences of
 instructions as field/semiring operations, then determine which operations are most
 common. We learned that for these particular kinds of operations, chip designers have done a
 good job of providing hardware support for a wide variety of use cases. We found
@@ -263,7 +262,7 @@ candidates.
 
 = Introduction
 
-== #text(red)[Boring Algebra] <sec:abm>
+== Algebras of Interest <sec:abm>
 
 If we imagine an #nbit integer as a vector of bits, we can express some
 operations as multiplication by a constant $n times n$ bit matrix. For example,
@@ -301,15 +300,15 @@ $
   vec(x_3, x_3, x_2, 1)
 $
 
-To guarantee that the LSB is always set, two things changed. First, we clear the
+To guarantee that the LSB is always set, two things changed. First, we cleared the
 bottom row of the matrix to ensure the intermediate LSB is zero. Then we
-introduce another #nbit value that acts as a mask.
+introduced another #nbit value that acts as a mask.
 
 To be more precise, the elements of these matrices belong to
 GF$(2)$, the finite field with two elements. In this field, addition is equivalent to logical XOR,
 and multiplication is equivalent to logical AND. The above example happens to work
 the same for both ordinary matrix algebra and GF$(2)$, but this is not always the case.
-It can be used to create any permutation of the input bits, clear
+This kind of operation can be used to create any permutation of the input bits, clear
 and set arbitrary bits, and perform other operations such as broadcasting a bit.
 
 A useful property of these affine operations is the way they compose. Suppose
@@ -325,14 +324,11 @@ If $M_1$, $M_2$, $b_1$, and $b_2$ represent concrete operations known at compile
 time, we can precompute $M_2 M_1$ and $M_2 b_1 xor b_2$.
 
 What if we want to do something like set all bits if any bits are set? With this
-affine transformation, we can't. #text(red)[Include short proof or Z3 output?]
-This points to a sizeable class of operations that can not be written this way.
+affine transformation, we can't.
+This points to a sizeable class of operations that cannot be written this way.
 To get around this, we introduce other, similar operations. For example, instead
-of using XOR for addition (as with GF$(2)$), we can use OR. This is the boolean
+of using XOR for addition (as with GF$(2)$), we can use OR. This is the Boolean
 semiring $({0,1}, or, and)$. Whereas before we had (for 2-bit numbers)
-
-#text(red)[For these matrices, I currently have the subscript numbers matching standard
-bitvector numbering, which is much different from standard matrix indexing. Is that ok? ]
 
 $
   mat(m_(1,1), m_(1,0); m_(0,1), m_(0,0)) vec(x_1, x_0) xor vec(b_1, b_0)
@@ -358,7 +354,7 @@ The new operation has a different algebraic structure. The operation is still
 affine and thus closed under composition, but in the weaker, semiring sense.
 To generalize this further, we may want to have the ability to specify different
 operations for the intermediate sums of the matrix multiplication and the mask
-(e.g. $M dot.o x plus.o b$). We call these operations `ABM.<acc>.<mask>`
+(e.g., $M dot.o x plus.o b$). We call these operations `ABM.<acc>.<mask>`
 (affine/arbitrary bit manipulation) where
 `acc`, `mask` $in$  ${$`or`, `xor`, `and`$}$.  For our purposes, we are interested
 in the following operations:
@@ -423,13 +419,13 @@ e-graph-based algorithm @egg that reasons about semantic equivalence.
 An e-graph algorithm is powerful, but cannot typically reason about semantic _refinement_.
 So if the semantics of some LLVM IR do not specify some bit of a value, Minotaur
 can pick a value that is advantageous for an optimization. Because of this, our
-approach is strictly more general than an e-graph approach.
+approach can find rewrites that an e-graph approach cannot.
 
 == Bit-matrix Instructions in Hardware
 
 One of the original inspirations for this paper was Intel's `GF2P8AFFINEQB`
-(Galois Field Affine Transformation) instruction @intel-sdm, which performs matrix multiplication
-and masking of the bytes of a 64-bit value, so the matrices are 8 by 8 bits.
+(Galois Field Affine Transformation) instruction @intel-sdm, which multiplies each byte of a vector register by an
+$8 times 8$ bit matrix and XORs in an 8-bit constant.
 
 Another interesting example is the `BMM.64` instruction on Cray supercomputers
 @lee1992bmm @cray-cal-x1 @hilewitz2008.
@@ -445,9 +441,9 @@ simply in circuits.
 
 = Methods
 
-Our method leverages some existing tools. Alive2 @alive2 can be used to check
-semantic refinement of LLVM IR instruction sequences, meaning they can be
-represented by the same matrix and mask. Minotaur @minotaur extracts small
+Our method leverages some existing tools. Alive2 @alive2 can check that
+one LLVM IR instruction sequence refines another, which lets us prove that a
+region is equivalent to an `ABM` call. Minotaur @minotaur extracts small
 sequences of LLVM IR, enumerates
 candidate rewrites for them, and uses Alive2 to synthesize any constants
 and verify that a candidate is a refinement of the original. A candidate is
@@ -470,11 +466,11 @@ The SMT encodings specified in Alive2 follow the definitions given in @sec:abm.
 
 == Patch Minotaur to Use the Instructions
 
-First, we will have to patch Minotaur's enumerator to always consider `ABM` and to synthesize constants for the matrix and mask.
+First, we patched Minotaur's enumerator to always consider `ABM` and to synthesize constants for the matrix and mask.
 
-Next, we need to ensure Minotaur does not see it as profitable to replace just
-one instruction with `ABM`. The cost model should ensure that we only consider
-the cases where an expression of at least two or three is replaced.
+Next, we ensured Minotaur does not see it as profitable to replace just
+one instruction with `ABM`. The cost model only keeps rewrites that replace at
+least two instructions, and the ranking below looks for those that replace three or more.
 
 While working with Minotaur, one can quickly run into performance problems. The
 search space of LLVM IR programs is incredibly large, and the difficulty of Alive2
@@ -483,13 +479,10 @@ optimizations to avoid having to run the search for multiple weeks straight.
 
 == Gather Data on Common Transformations
 
-We will keep track of each transformation that Minotaur considers (along with
+We kept track of each transformation that Minotaur considered (along with
 the instructions it replaced, to preserve the original intent of the program)
-and rank them based on how common they are. Ranking can be done across all
-programs, but recall that the instructions we are interested in discovering are
-those that are useful to specialized domains. For example, when looking for
-video transcoding instructions, we can combine data for FFmpeg @ffmpeg and
-libvpx @libvpx. We can then look through the most popular operations and match them with
+and ranked them across all programs based on how common they are. We then looked
+through the most popular operations and matched them with
 the original program intent to determine whether any could be candidates for
 new bit manipulation instructions.
 
@@ -499,7 +492,7 @@ It keeps track of its matrix and mask, its input and output widths, the instruct
 replaced, its source location and how many
 times it executed. The script groups entries by algebra, input widths, matrix, and
 mask. Two regions are regarded as the same candidate if they compute exactly the same
-function. For each candidate it counts the number of static occurances and
+function. For each candidate it counts the number of static occurrences and
 the number of distinct projects in which it appears. It then estimates the operation's
 cost (simply number of instructions, for our purposes) on #box("x86-64"), AArch64 and #box("RISC-V").
 
@@ -518,15 +511,15 @@ The second pass ranks the candidates using these criteria, in order of importanc
   instructions.
 + *Best known case.* Ties are then broken by the largest percentage of executed instructions saved in any
   single program.
-With the ranking system down, we just need a large amount of programs to process.
+With the ranking system done, we just need a large number of programs to process.
 
 A good collection of optimized LLVM IR is in the `llvm-opt-benchmark` repository.
 The tool was given all 240 programs composed of nearly 3.5 million functions for a total of
 277,387,346 LLVM IR instructions. Minotaur was given a 45-second limit per function,
-which the keen reader may notice gives a worst case run time of almost 5 years.
+which the keen reader may notice gives a worst-case run time of almost 5 years.
 In practice, no function will exceed a few milliseconds since the modified
 Minotaur is designed to prioritize `ABM`, and early return in many cases. Furthermore,
-both Minotaur and Alive2 have built in cache systems, and I ran the tool on a machine
+both Minotaur and Alive2 have built-in cache systems, and we ran the tool on a machine
 with 64 threads. With all of these time saves, we can get the total run time down
 to just a few hours.
 
@@ -538,7 +531,9 @@ implemented by a significant number of machine instructions. It is also preferre
 if the operation is found to be frequent in at least two codebases.
 
 The expectation was that there would be several such operations, but in practice
-we found just two genuinely good candidates, with some honorable mentions.
+we found just two genuinely good candidates, Mersenne Twister tempering and ZigZag
+coding, with some honorable mentions. We also include the SHA-2 functions, which
+RISC-V already supports, but compilers don't currently take advantage of them.
 
 == Mersenne Twister
 
@@ -599,10 +594,10 @@ ZigZag encoding maps signed to unsigned integers like so: $
 0, -1, 1, -2, 2, ... arrow 0, 1, 2, 3, 4, ...
 $
 An example use case is Protocol Buffers (Protobuf) @protobuf-encoding, which stores smaller integers
-in fewer bytes. A $-1$ in two's compliment is all ones, but after ZigZag maps $-1->1$
-it can be stored in just one byte. For a 32-bit integer $x$, encoding is
-#box[`(x << 1) ^ (x >> 31)`], and decoding is
-#box[`(x >> 1) ^ `-`(x & 1)`]. Each is a single `ABM.xor.xor` operation with $b = 0$.
+in fewer bytes. A $-1$ in two's complement is all ones, but after ZigZag maps $-1->1$
+it can be stored in just one byte. Encoding a signed 32-bit integer $x$ is
+#box[`(x << 1) ^ (x >> 31)`], and decoding an unsigned one is
+#box[`(x >> 1) ^ -(x & 1)`]. Each is a single `ABM.xor.xor` operation with $b = 0$.
 We found the encode in 25 projects and the decode in 18. @fig:zigzag shows both matrices. The
 diagonal stripe is the one-bit shift, and the full column is the bit that gets
 XORed into every output bit: the sign bit when encoding, and the lowest bit when
@@ -634,7 +629,9 @@ The SHA-2 functions are very common. We found the SHA-256 functions in 14
 projects and the SHA-512 functions in 10. RISC-V already has an
 instruction for each of them in the Zknh extension @riscv-crypto, but LLVM doesn't
 have instruction selection for them, so they can only be emitted from built-ins.
-AArch64 already computes each in just three instructions. SHA-256 and SHA-512 @fips180-4 each use four functions,
+AArch64 already computes each in just three instructions. x86-64 and AArch64 also
+have SHA-256 extensions, but their instructions do full rounds in vector
+registers as opposed to the individual functions. SHA-256 and SHA-512 @fips180-4 each use four functions,
 $Sigma_0$, $Sigma_1$, $sigma_0$, and $sigma_1$, that XOR together three
 rotations (or two rotations and a shift). For example, SHA-256
 defines $
@@ -647,13 +644,13 @@ corner of the matrix.
 
 == Instruction Savings
 
-@fig:savings compares the three candidates across the three ISAs. We consider
+@fig:savings compares the three functions across the three ISAs. We consider
 the program that would benefit most from having the operation(s) as a single instruction,
 then determine what percentage fewer instructions would be executed at run time.
 As noted in the figure, the numbers for the SHA-256 functions are especially large
-because we combine the results for the whole group of instrucitons. It's also
-notable that the ZigZag encode and decode functions don't typically apear
-together. @tab:summary also lists occurances and the number of instructions in
+because we combine the results for the whole group of instructions. It's also
+notable that the ZigZag encode and decode functions don't typically appear
+together. @tab:summary also lists occurrences and the number of instructions in
 the minimal implementation per target.
 
 #figure(
@@ -720,9 +717,9 @@ of the actually good candidates, there are some honorable mentions. These are st
 
 == Honorable Mentions
 
-These are candidate instructions that pass all but one of our criteria. For example,
+These are candidate instructions that narrowly miss our criteria. For example,
 an instruction may be very common across domains and run on hot paths, but might
-already have a one or two instruction implementation in both RISC-V and ARM.
+already have a one- or two-instruction implementation in both RISC-V and AArch64.
 Our favorite honorable mentions are shown in @fig:honorable. @tab:honorable shows why these are rediscoveries.
 
 #let hm = json("figures/honorable.json")
@@ -789,7 +786,7 @@ Our favorite honorable mentions are shown in @fig:honorable. @tab:honorable show
 == Algebras Seen in Practice
 
 @sec:abm defines five variations of `ABM`. We expected to see operations that
-couldn't be expressed using `ABM.xor.xor` or `.or.xor`. In practice, the extra
+couldn't be expressed using `ABM.xor.xor` or `ABM.or.xor`. In practice, the extra
 algebras didn't add much value. All of our main
 candidates use `ABM.xor.xor`. Of the honorable mentions, only `orc.b` needs OR, and it appears in just one project.
 
