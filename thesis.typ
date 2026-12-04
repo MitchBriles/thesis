@@ -9,7 +9,7 @@
 #let major = "Computer Science"
 #let supervisor = "John Regehr"
 #let school-director = "Sneha Kumar Kasera"
-#let dugs = "James de St. Germain"
+#let dugs = "Daniel Kopta"
 #let date = "November 2026"
 #let year = "2026"
 
@@ -324,12 +324,14 @@ If $M_1$, $M_2$, $b_1$, and $b_2$ represent concrete operations known at compile
 time, we can precompute $M_2 M_1$ and $M_2 b_1 xor b_2$.
 
 What if we want to do something like set all bits if any bits are set? With this
-affine transformation, we can't.
+affine transformation, we can't. #text(red)[Include short proof or Z3 output?]
 This points to a sizeable class of operations that cannot be written this way.
 To get around this, we introduce other, similar operations. For example, instead
 of using XOR for addition (as with GF$(2)$), we can use OR. This is the Boolean
 semiring $({0,1}, or, and)$. Whereas before we had (for 2-bit numbers)
 
+#text(red)[For these matrices, I currently have the subscript numbers matching standard
+bitvector numbering, which is much different from standard matrix indexing. Is that ok? ]
 $
   mat(m_(1,1), m_(1,0); m_(0,1), m_(0,0)) vec(x_1, x_0) xor vec(b_1, b_0)
   =
